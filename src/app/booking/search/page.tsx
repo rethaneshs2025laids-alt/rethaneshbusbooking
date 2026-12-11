@@ -62,6 +62,7 @@ function SearchResultsContent() {
 
   const [trips, setTrips] = useState<SearchTrip[]>([]);
   const [loading, setLoading] = useState(true);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [busType, setBusType] = useState(initialBusType);
   const [departureSlot, setDepartureSlot] = useState("");
   const [amenity, setAmenity] = useState("");
@@ -71,6 +72,7 @@ function SearchResultsContent() {
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setSearchError(null);
     const q = new URLSearchParams({
       from,
       to,
@@ -83,12 +85,21 @@ function SearchResultsContent() {
     });
 
     fetch(`/api/trips/search?${q.toString()}`)
-      .then((r) => r.json())
+      .then(async (r) => {
+        const json = await r.json();
+        if (!r.ok) {
+          throw new Error(json?.error || "Failed to search buses");
+        }
+        return json;
+      })
       .then((json) => {
         if (active) setTrips(json.trips || []);
       })
-      .catch(() => {
-        if (active) setTrips([]);
+      .catch((err) => {
+        if (active) {
+          setTrips([]);
+          setSearchError(err instanceof Error ? err.message : "Failed to load buses");
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -276,6 +287,16 @@ function SearchResultsContent() {
                   </div>
                 </div>
               ))
+            ) : searchError ? (
+              <div className="bg-white rounded-2xl p-10 text-center shadow-soft border border-red-200 space-y-3">
+                <BusIcon className="h-12 w-12 text-redbrand mx-auto" />
+                <h3 className="font-heading font-bold text-xl text-navy">
+                  Unable to load scheduled buses
+                </h3>
+                <p className="text-sm text-red-600 max-w-md mx-auto">
+                  {searchError}
+                </p>
+              </div>
             ) : trips.length === 0 ? (
               <div className="bg-white rounded-2xl p-10 text-center shadow-soft border border-slate-100 space-y-3">
                 <BusIcon className="h-12 w-12 text-skybrand mx-auto" />
