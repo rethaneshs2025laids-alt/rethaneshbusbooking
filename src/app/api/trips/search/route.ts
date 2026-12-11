@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { ensureCatalogSeeded } from "@/lib/bootstrap";
 
 export const dynamic = "force-dynamic";
 
@@ -19,14 +20,16 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Journey date is required" }, { status: 400 });
     }
 
+    await ensureCatalogSeeded(date);
+
     const now = new Date();
     const trips = await prisma.trip.findMany({
       where: {
         travelDate: date,
         status: "SCHEDULED",
         route: {
-          ...(from ? { origin: { equals: from } } : {}),
-          ...(to ? { destination: { equals: to } } : {}),
+          ...(from ? { origin: { equals: from, mode: "insensitive" } } : {}),
+          ...(to ? { destination: { equals: to, mode: "insensitive" } } : {}),
         },
         ...(busType ? { bus: { busType } } : {}),
       },

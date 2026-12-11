@@ -1,5 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import QRCode from "qrcode";
+import fs from "fs/promises";
+import path from "path";
 import { COMPANY_INFO, BUS_TYPE_LABELS } from "./constants";
 import { formatDateDisplay, formatTime12h } from "./utils";
 
@@ -63,13 +65,21 @@ export interface PdfBookingData {
 
 async function readAssetBytes(filename: string): Promise<Uint8Array | null> {
   try {
-    const baseUrl = process.env.NEXTAUTH_URL || "http://localhost:3000";
-    const res = await fetch(`${baseUrl}/assets/${filename}`);
-    if (!res.ok) return null;
-    const buf = await res.arrayBuffer();
+    const filePath = path.join(process.cwd(), "public", "assets", filename);
+    const buf = await fs.readFile(filePath);
     return new Uint8Array(buf);
   } catch {
-    return null;
+    try {
+      const baseUrl =
+        process.env.NEXTAUTH_URL ||
+        (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000");
+      const res = await fetch(`${baseUrl}/assets/${filename}`);
+      if (!res.ok) return null;
+      const buf = await res.arrayBuffer();
+      return new Uint8Array(buf);
+    } catch {
+      return null;
+    }
   }
 }
 
