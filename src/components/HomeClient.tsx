@@ -24,7 +24,6 @@ import {
 import { BookingSearchWidget } from "./BookingSearchWidget";
 import { EnquiryForm } from "./EnquiryForm";
 import { COMPANY_INFO } from "@/lib/constants";
-import { formatDuration, formatINR, getTodayISO } from "@/lib/utils";
 
 interface FleetBus {
   id: string;
@@ -95,14 +94,11 @@ const FAQS = [
   },
 ];
 
-export function HomeClient({
-  popularRoutes,
-}: {
+export function HomeClient(_props: {
   buses?: FleetBus[];
-  popularRoutes: PopularRoute[];
+  popularRoutes?: PopularRoute[];
 }) {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
-  const today = getTodayISO();
 
   return (
     <div id="top" className="overflow-x-hidden">
@@ -224,63 +220,6 @@ export function HomeClient({
                 </div>
               );
             })}
-          </div>
-        </div>
-      </section>
-
-      {/* ==================== POPULAR ROUTES ==================== */}
-      <section className="py-16 bg-surface">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
-            <div>
-              <span className="text-xs font-bold uppercase tracking-widest text-skybrand">
-                Daily Express Corridors
-              </span>
-              <h2 className="font-heading text-3xl font-bold text-navy mt-1">
-                Popular Bus Routes
-              </h2>
-            </div>
-            <Link
-              href={`/booking/search?from=Coimbatore&to=Chennai&date=${today}`}
-              className="text-sm font-semibold text-redbrand hover:underline inline-flex items-center gap-1"
-            >
-              View all schedules <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {popularRoutes.map((r) => (
-              <Link
-                key={r.id}
-                href={`/booking/search?from=${encodeURIComponent(r.origin)}&to=${encodeURIComponent(
-                  r.destination
-                )}&date=${today}&passengers=1`}
-                className="group bg-white rounded-2xl p-5 shadow-soft border border-slate-100 hover:border-skybrand/50 hover:shadow-card transition-all flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between text-xs text-slate-500 mb-3">
-                    <span className="inline-flex items-center gap-1 font-medium text-skybrand bg-skybrand-50 px-2.5 py-1 rounded-full">
-                      <MapPin className="h-3 w-3" /> {r.distanceKm} km
-                    </span>
-                    <span className="font-medium">{formatDuration(r.durationMins)}</span>
-                  </div>
-                  <h3 className="font-heading font-bold text-lg text-navy group-hover:text-skybrand transition-colors">
-                    {r.origin} <span className="text-redbrand mx-1">→</span> {r.destination}
-                  </h3>
-                </div>
-                <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between">
-                  <div>
-                    <p className="text-[11px] uppercase tracking-wider text-slate-400">Starting from</p>
-                    <p className="font-heading font-bold text-xl text-navy">
-                      {formatINR(r.minFare)}
-                    </p>
-                  </div>
-                  <span className="inline-flex items-center gap-1.5 rounded-xl bg-navy group-hover:bg-redbrand text-white text-xs font-semibold px-4 py-2.5 transition-colors">
-                    Book Seats <ArrowRight className="h-3.5 w-3.5" />
-                  </span>
-                </div>
-              </Link>
-            ))}
           </div>
         </div>
       </section>

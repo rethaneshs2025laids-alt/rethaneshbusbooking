@@ -9,7 +9,7 @@ export const metadata = {
 
 const BUSES = [
   {
-    src: "/assets/bus-1.png",
+    src: "/assets/fleet-1.png",
     name: "Rethanesh Garuda",
     type: "AC Sleeper (2+1)",
     seats: 36,
@@ -17,7 +17,7 @@ const BUSES = [
     description: "Our flagship overnight sleeper coach with plush 2+1 berths, individual curtains, and premium comfort for long-distance travel.",
   },
   {
-    src: "/assets/bus-2.png",
+    src: "/assets/fleet-2.png",
     name: "Rethanesh Falcon",
     type: "AC Seater (2x2)",
     seats: 42,
@@ -25,7 +25,7 @@ const BUSES = [
     description: "Spacious 2x2 push-back seater coach ideal for day trips and business travel with ample legroom.",
   },
   {
-    src: "/assets/bus-3.png",
+    src: "/assets/fleet-3.png",
     name: "Rethanesh Eagle",
     type: "AC Sleeper (2+1)",
     seats: 36,
@@ -33,7 +33,7 @@ const BUSES = [
     description: "Premium sleeper coach with dual-zone climate control and individual reading lights for a restful overnight journey.",
   },
   {
-    src: "/assets/bus-4.png",
+    src: "/assets/fleet-4-v3.png",
     name: "Rethanesh Phoenix",
     type: "AC Seater (2x2)",
     seats: 42,

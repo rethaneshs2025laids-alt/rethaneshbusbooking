@@ -9,7 +9,7 @@ export const metadata = {
 
 const BUSES = [
   {
-    src: "/assets/bus-1.png",
+    src: "/assets/fleet-1.png",
     name: "Rethanesh Garuda",
     type: "AC Sleeper (2+1)",
     seats: 36,
@@ -19,7 +19,7 @@ const BUSES = [
     highlight: "Overnight Comfort",
   },
   {
-    src: "/assets/bus-2.png",
+    src: "/assets/fleet-2.png",
     name: "Rethanesh Falcon",
     type: "AC Seater (2x2)",
     seats: 42,
@@ -29,7 +29,7 @@ const BUSES = [
     highlight: "Day Trip Favourite",
   },
   {
-    src: "/assets/bus-3.png",
+    src: "/assets/fleet-3.png",
     name: "Rethanesh Eagle",
     type: "AC Sleeper (2+1)",
     seats: 36,
@@ -39,7 +39,7 @@ const BUSES = [
     highlight: "Family Favourite",
   },
   {
-    src: "/assets/bus-4.png",
+    src: "/assets/fleet-4-v3.png",
     name: "Rethanesh Phoenix",
     type: "AC Seater (2x2)",
     seats: 42,
