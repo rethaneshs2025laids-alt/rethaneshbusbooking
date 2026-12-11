@@ -1,21 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { generateTicketPdf } from "@/lib/pdf";
+import {
+  findFallbackBooking,
+  hydrateFallbackBooking,
+  isDatabaseConfigured,
+} from "@/lib/fallback-store";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: { ref: string } }
 ) {
   try {
-    const booking = await prisma.booking.findUnique({
-      where: { bookingRef: params.ref },
-      include: {
-        trip: { include: { bus: true, route: true } },
-        passengers: true,
-        payment: true,
-        invoice: true,
-      },
-    });
+    const booking = !isDatabaseConfigured()
+      ? (() => {
+          const fb = findFallbackBooking(req, params.ref);
+          return fb ? hydrateFallbackBooking(fb) : null;
+        })()
+      : await prisma.booking.findUnique({
+          where: { bookingRef: params.ref },
+          include: {
+            trip: { include: { bus: true, route: true } },
+            passengers: true,
+            payment: true,
+            invoice: true,
+          },
+        });
 
     if (!booking) {
       return NextResponse.json({ error: "Booking not found" }, { status: 404 });

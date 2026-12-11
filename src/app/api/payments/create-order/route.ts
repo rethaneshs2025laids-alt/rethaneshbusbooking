@@ -8,6 +8,16 @@ import { createPaymentOrder } from "@/lib/razorpay";
 import { generateBookingRef, generatePNR, sanitizeText } from "@/lib/utils";
 import { sendBookingConfirmationNotifications } from "@/lib/notifications";
 import { MAX_SEATS_PER_BOOKING } from "@/lib/constants";
+import {
+  FallbackStoredBooking,
+  isDatabaseConfigured,
+  parseFallbackTrip,
+  readFallbackBookings,
+  readFallbackLocks,
+  saveFallbackBooking,
+  validateFallbackCoupon,
+  writeFallbackLocksCookie,
+} from "@/lib/fallback-store";
 
 const passengerSchema = z.object({
   seatId: z.string().min(1),
@@ -45,6 +55,197 @@ export async function POST(req: NextRequest) {
     }
 
     const data = parsed.data;
+
+    if (!isDatabaseConfigured()) {
+      const fbTrip = parseFallbackTrip(data.tripId);
+      if (!fbTrip) {
+        return NextResponse.json({ error: "Selected trip not found" }, { status: 404 });
+      }
+      const seatMap = new Map(fbTrip.seats.map((s) => [s.id, s]));
+      const seatFares: number[] = [];
+      for (const p of data.passengers) {
+        const seat = seatMap.get(p.seatId);
+        if (!seat) {
+          return NextResponse.json({ error: "Invalid seat selected" }, { status: 400 });
+        }
+        seatFares.push(fbTrip.baseFare + seat.priceDelta);
+      }
+
+      const rawBaseFare = seatFares.reduce((s, f) => s + f, 0);
+      let discountAmount = 0;
+      let appliedCoupon: string | null = null;
+      if (data.couponCode?.trim()) {
+        const couponRes = validateFallbackCoupon(data.couponCode, rawBaseFare);
+        if (couponRes.ok) {
+          discountAmount = couponRes.discountAmount;
+          appliedCoupon = couponRes.code;
+        }
+      }
+
+      const breakdown = calculateFareBreakdown({
+        seatFares,
+        discountAmount,
+        includeInsurance: data.includeInsurance,
+      });
+
+      const seatIds = data.passengers.map((p) => p.seatId);
+      const existingBookings = readFallbackBookings(req).filter(
+        (b) =>
+          b.tripId === fbTrip.id &&
+          ["CONFIRMED", "PENDING", "RESCHEDULE_REQUESTED"].includes(b.status)
+      );
+      const bookedNumbers = new Map<string, string>();
+      for (const b of existingBookings) {
+        for (const p of b.passengers) {
+          bookedNumbers.set(p.seatId, p.seatNumber);
+        }
+      }
+      const alreadyBooked = seatIds
+        .map((id) => bookedNumbers.get(id))
+        .filter((n): n is string => Boolean(n));
+      if (alreadyBooked.length > 0) {
+        return NextResponse.json(
+          { error: `Seat(s) ${alreadyBooked.join(", ")} are no longer available.` },
+          { status: 409 }
+        );
+      }
+
+      const locks = readFallbackLocks(req);
+      const otherLocks = locks.filter(
+        (l) =>
+          l.tripId === fbTrip.id &&
+          seatIds.includes(l.seatId) &&
+          l.sessionId !== data.sessionId
+      );
+      if (otherLocks.length > 0) {
+        return NextResponse.json(
+          {
+            error: `Seat(s) ${otherLocks
+              .map((l) => seatMap.get(l.seatId)?.seatNumber || l.seatId)
+              .join(", ")} are locked by another user.`,
+          },
+          { status: 409 }
+        );
+      }
+
+      const bookingRef = generateBookingRef();
+      const pnr = generatePNR();
+      const isCounterConfirmed = data.payAtCounter || data.bookingChannel === "COUNTER";
+      const nowIso = new Date().toISOString();
+
+      const stored: FallbackStoredBooking = {
+        id: `fb-${bookingRef}`,
+        bookingRef,
+        pnr,
+        tripId: fbTrip.id,
+        contactName: sanitizeText(data.contactName),
+        contactPhone: data.contactPhone,
+        contactEmail: data.contactEmail.toLowerCase(),
+        boardingPoint: sanitizeText(data.boardingPoint),
+        droppingPoint: sanitizeText(data.droppingPoint),
+        baseFare: breakdown.baseFare,
+        gstAmount: breakdown.gstAmount,
+        convenienceFee: breakdown.convenienceFee,
+        insuranceFee: breakdown.insuranceFee,
+        discountAmount: breakdown.discountAmount,
+        totalAmount: breakdown.totalAmount,
+        couponCode: appliedCoupon,
+        gstNumber: data.gstNumber?.trim().toUpperCase() || null,
+        gstCompanyName: data.gstCompanyName ? sanitizeText(data.gstCompanyName) : null,
+        bookingChannel: data.bookingChannel,
+        status: isCounterConfirmed ? "CONFIRMED" : "PENDING",
+        rescheduleNote: null,
+        cancelledAt: null,
+        cancellationReason: null,
+        createdAt: nowIso,
+        passengers: data.passengers.map((p, idx) => {
+          const seat = seatMap.get(p.seatId)!;
+          return {
+            id: `fb-pax-${bookingRef}-${idx}`,
+            seatId: seat.id,
+            seatNumber: seat.seatNumber,
+            name: sanitizeText(p.name),
+            age: p.age,
+            gender: p.gender,
+            fare: fbTrip.baseFare + seat.priceDelta,
+          };
+        }),
+        payment: null,
+        invoice: null,
+        refund: null,
+      };
+
+      const remainingLocks = locks.filter(
+        (l) => !(l.tripId === fbTrip.id && l.sessionId === data.sessionId)
+      );
+
+      if (isCounterConfirmed) {
+        stored.payment = {
+          id: `fb-pay-${bookingRef}`,
+          provider: "COUNTER",
+          razorpayOrderId: null,
+          razorpayPaymentId: null,
+          razorpaySignature: null,
+          method: data.bookingChannel === "COUNTER" ? "CASH" : "PAY_AT_COUNTER",
+          amount: breakdown.totalAmount,
+          status: data.bookingChannel === "COUNTER" ? "PAID" : "PENDING",
+          paidAt: data.bookingChannel === "COUNTER" ? nowIso : null,
+        };
+        stored.invoice = {
+          id: `fb-inv-${bookingRef}`,
+          invoiceNumber: `INV-${bookingRef}`,
+          issuedAt: nowIso,
+          taxableAmount: Math.max(0, breakdown.baseFare - breakdown.discountAmount),
+          cgstAmount: breakdown.cgstAmount,
+          sgstAmount: breakdown.sgstAmount,
+          totalAmount: breakdown.totalAmount,
+          customerGstin: data.gstNumber?.trim().toUpperCase() || null,
+          companyGstin: "33AABCR4829L1Z5",
+        };
+        const res = NextResponse.json({
+          ok: true,
+          confirmed: true,
+          bookingRef,
+          pnr,
+          breakdown,
+        });
+        saveFallbackBooking(req, res, stored);
+        writeFallbackLocksCookie(res, remainingLocks);
+        return res;
+      }
+
+      const order = await createPaymentOrder({
+        amountInr: breakdown.totalAmount,
+        receipt: bookingRef,
+        notes: {
+          bookingRef,
+          route: `${fbTrip.route.origin}-${fbTrip.route.destination}`,
+        },
+      });
+      stored.payment = {
+        id: `fb-pay-${bookingRef}`,
+        provider: order.mode,
+        razorpayOrderId: order.orderId,
+        razorpayPaymentId: null,
+        razorpaySignature: null,
+        method: "UPI",
+        amount: breakdown.totalAmount,
+        status: "PENDING",
+        paidAt: null,
+      };
+      const res = NextResponse.json({
+        ok: true,
+        confirmed: false,
+        bookingRef,
+        pnr,
+        order,
+        breakdown,
+      });
+      saveFallbackBooking(req, res, stored);
+      writeFallbackLocksCookie(res, remainingLocks);
+      return res;
+    }
+
     const session = await getServerSession(authOptions);
     const sessionUser = session?.user as { id?: string; role?: string } | undefined;
 

@@ -1,11 +1,18 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ensureCatalogSeeded } from "@/lib/bootstrap";
+import { getFallbackBuses, getFallbackRoutes, isDatabaseConfigured } from "@/lib/fallback-store";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
+    if (!isDatabaseConfigured()) {
+      return NextResponse.json({
+        buses: getFallbackBuses(),
+        routes: getFallbackRoutes().filter((r) => r.popular),
+      });
+    }
     await ensureCatalogSeeded();
     const [buses, routes] = await Promise.all([
       prisma.bus.findMany({ where: { active: true }, orderBy: { busNumber: "asc" } }),

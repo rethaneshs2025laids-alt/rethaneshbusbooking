@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ensureCatalogSeeded } from "@/lib/bootstrap";
+import { isDatabaseConfigured, searchFallbackTrips } from "@/lib/fallback-store";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,20 @@ export async function GET(req: NextRequest) {
 
     if (!date) {
       return NextResponse.json({ error: "Journey date is required" }, { status: 400 });
+    }
+
+    if (!isDatabaseConfigured()) {
+      const results = searchFallbackTrips(req, {
+        from,
+        to,
+        date,
+        busType,
+        departureSlot,
+        amenity,
+        sortBy,
+        maxPrice,
+      });
+      return NextResponse.json({ trips: results });
     }
 
     await ensureCatalogSeeded(date);

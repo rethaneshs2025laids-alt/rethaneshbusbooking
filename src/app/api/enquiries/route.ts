@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { authOptions } from "@/lib/auth";
 import { sanitizeText } from "@/lib/utils";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { isDatabaseConfigured } from "@/lib/fallback-store";
 
 const enquirySchema = z.object({
   name: z.string().min(2).max(80),
@@ -32,6 +33,25 @@ export async function POST(req: NextRequest) {
         { error: parsed.error.issues[0]?.message || "Invalid enquiry form data" },
         { status: 400 }
       );
+    }
+
+    if (!isDatabaseConfigured()) {
+      return NextResponse.json({
+        ok: true,
+        enquiry: {
+          id: `enq-${Date.now()}`,
+          name: sanitizeText(parsed.data.name),
+          phone: sanitizeText(parsed.data.phone),
+          email: parsed.data.email ? parsed.data.email.toLowerCase() : null,
+          serviceType: parsed.data.serviceType,
+          travelDate: parsed.data.travelDate || null,
+          routeInfo: parsed.data.routeInfo ? sanitizeText(parsed.data.routeInfo) : null,
+          passengers: parsed.data.passengers ?? null,
+          message: sanitizeText(parsed.data.message),
+          status: "NEW",
+          createdAt: new Date().toISOString(),
+        },
+      });
     }
 
     const session = await getServerSession(authOptions);

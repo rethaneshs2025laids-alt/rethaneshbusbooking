@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { prisma } from "@/lib/prisma";
 import { authOptions } from "@/lib/auth";
+import {
+  hydrateFallbackBooking,
+  isDatabaseConfigured,
+  readFallbackBookings,
+} from "@/lib/fallback-store";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +15,21 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const bookingRef = searchParams.get("bookingRef")?.trim();
     const phone = searchParams.get("phone")?.trim();
+
+    if (!isDatabaseConfigured()) {
+      const all = readFallbackBookings(req);
+      if (bookingRef && phone) {
+        const match = all.find(
+          (b) => b.bookingRef === bookingRef && b.contactPhone === phone
+        );
+        return NextResponse.json({
+          bookings: match ? [hydrateFallbackBooking(match)] : [],
+        });
+      }
+      return NextResponse.json({
+        bookings: all.map(hydrateFallbackBooking),
+      });
+    }
 
     if (bookingRef && phone) {
       const booking = await prisma.booking.findFirst({

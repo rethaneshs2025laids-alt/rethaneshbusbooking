@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { MAX_SEATS_PER_BOOKING, SEAT_LOCK_MINUTES } from "@/lib/constants";
+import {
+  isDatabaseConfigured,
+  lockFallbackSeats,
+  readFallbackLocks,
+  writeFallbackLocksCookie,
+} from "@/lib/fallback-store";
 
 const lockSchema = z.object({
   tripId: z.string().min(1),
@@ -21,6 +27,21 @@ export async function POST(req: NextRequest) {
     }
 
     const { tripId, seatIds, sessionId } = parsed.data;
+
+    if (!isDatabaseConfigured()) {
+      const fb = lockFallbackSeats(req, tripId, seatIds, sessionId);
+      if (!fb.ok) {
+        return NextResponse.json({ error: fb.error }, { status: fb.status });
+      }
+      const res = NextResponse.json({
+        ok: true,
+        expiresAt: fb.expiresAt,
+        lockedSeatIds: fb.lockedSeatIds,
+      });
+      writeFallbackLocksCookie(res, fb.nextLocks);
+      return res;
+    }
+
     const now = new Date();
     const expiresAt = new Date(now.getTime() + SEAT_LOCK_MINUTES * 60 * 1000);
 
@@ -99,6 +120,14 @@ export async function DELETE(req: NextRequest) {
     const sessionId = searchParams.get("sessionId");
     if (!tripId || !sessionId) {
       return NextResponse.json({ ok: true });
+    }
+    if (!isDatabaseConfigured()) {
+      const remaining = readFallbackLocks(req).filter(
+        (l) => !(l.tripId === tripId && l.sessionId === sessionId)
+      );
+      const res = NextResponse.json({ ok: true });
+      writeFallbackLocksCookie(res, remaining);
+      return res;
     }
     await prisma.seatLock.deleteMany({
       where: { tripId, sessionId },

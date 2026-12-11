@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { isDatabaseConfigured } from "@/lib/fallback-store";
 
 export const dynamic = "force-dynamic";
 
@@ -12,16 +13,14 @@ export async function GET() {
 
   const protocol = rawUrl.includes("://") ? rawUrl.split("://")[0] : rawUrl ? "unknown" : "missing";
 
-  if (!rawUrl) {
-    return NextResponse.json(
-      {
-        ok: false,
-        hasDatabaseUrl: false,
-        protocol,
-        error: "DATABASE_URL is not configured in environment variables.",
-      },
-      { status: 500 }
-    );
+  if (!isDatabaseConfigured()) {
+    return NextResponse.json({
+      ok: true,
+      mode: "fallback",
+      hasDatabaseUrl: false,
+      protocol,
+      counts: { buses: 4, routes: 12, trips: 25 },
+    });
   }
 
   try {

@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import {
+  isDatabaseConfigured,
+  parseFallbackTrip,
+  readFallbackBookings,
+  readFallbackLocks,
+} from "@/lib/fallback-store";
 
 export async function GET(
   req: NextRequest,
@@ -7,6 +13,74 @@ export async function GET(
 ) {
   try {
     const sessionId = req.nextUrl.searchParams.get("sessionId") || "";
+
+    if (!isDatabaseConfigured()) {
+      const fbTrip = parseFallbackTrip(params.id);
+      if (!fbTrip) {
+        return NextResponse.json({ error: "Trip not found" }, { status: 404 });
+      }
+      const bookings = readFallbackBookings(req).filter(
+        (b) =>
+          b.tripId === params.id &&
+          ["CONFIRMED", "PENDING", "RESCHEDULE_REQUESTED"].includes(b.status)
+      );
+      const bookedSet = new Set(bookings.flatMap((b) => b.passengers.map((p) => p.seatId)));
+      const locks = readFallbackLocks(req).filter((l) => l.tripId === params.id);
+      const lockMap = new Map(locks.map((l) => [l.seatId, l]));
+
+      const seats = fbTrip.seats.map((seat) => {
+        const lock = lockMap.get(seat.id);
+        let status: "AVAILABLE" | "BOOKED" | "LOCKED_OTHER" | "LOCKED_SELF" = "AVAILABLE";
+        if (bookedSet.has(seat.id)) {
+          status = "BOOKED";
+        } else if (lock) {
+          status = lock.sessionId === sessionId ? "LOCKED_SELF" : "LOCKED_OTHER";
+        }
+        return {
+          id: seat.id,
+          seatNumber: seat.seatNumber,
+          deck: seat.deck,
+          row: seat.row,
+          col: seat.col,
+          seatType: seat.seatType,
+          isLadies: seat.isLadies,
+          isWindow: seat.isWindow,
+          fare: fbTrip.baseFare + seat.priceDelta,
+          status,
+          lockExpiresAt: lock?.sessionId === sessionId ? lock.expiresAt : null,
+        };
+      });
+
+      return NextResponse.json({
+        trip: {
+          id: fbTrip.id,
+          travelDate: fbTrip.travelDate,
+          departureTime: fbTrip.departureTime,
+          arrivalTime: fbTrip.arrivalTime,
+          arrivalNextDay: fbTrip.arrivalNextDay,
+          baseFare: fbTrip.baseFare,
+          bus: {
+            id: fbTrip.bus.id,
+            name: fbTrip.bus.name,
+            busNumber: fbTrip.bus.busNumber,
+            busType: fbTrip.bus.busType,
+            layoutType: fbTrip.bus.layoutType,
+            imageUrl: fbTrip.bus.imageUrl,
+            imageFocus: fbTrip.bus.imageFocus,
+            amenities: JSON.parse(fbTrip.bus.amenities || "[]"),
+          },
+          route: {
+            origin: fbTrip.route.origin,
+            destination: fbTrip.route.destination,
+            durationMins: fbTrip.route.durationMins,
+            boardingPoints: fbTrip.route.boardingPointsParsed,
+            droppingPoints: fbTrip.route.droppingPointsParsed,
+          },
+        },
+        seats,
+      });
+    }
+
     const now = new Date();
 
     // Clean expired locks opportunistically

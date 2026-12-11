@@ -2,12 +2,25 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { sanitizeText } from "@/lib/utils";
+import {
+  findFallbackBooking,
+  hydrateFallbackBooking,
+  isDatabaseConfigured,
+  saveFallbackBooking,
+} from "@/lib/fallback-store";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: { ref: string } }
 ) {
   try {
+    if (!isDatabaseConfigured()) {
+      const fb = findFallbackBooking(req, params.ref);
+      if (!fb) {
+        return NextResponse.json({ error: "Booking not found" }, { status: 404 });
+      }
+      return NextResponse.json({ booking: hydrateFallbackBooking(fb) });
+    }
     const booking = await prisma.booking.findUnique({
       where: { bookingRef: params.ref },
       include: {
@@ -44,6 +57,23 @@ export async function PATCH(
     const parsed = rescheduleSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid reschedule details" }, { status: 400 });
+    }
+
+    if (!isDatabaseConfigured()) {
+      const fb = findFallbackBooking(req, params.ref);
+      if (!fb || fb.status === "CANCELLED") {
+        return NextResponse.json(
+          { error: "Cannot reschedule a cancelled or missing booking" },
+          { status: 400 }
+        );
+      }
+      fb.status = "RESCHEDULE_REQUESTED";
+      fb.rescheduleNote = `Requested new date: ${parsed.data.preferredDate}. ${sanitizeText(
+        parsed.data.note || ""
+      )}`;
+      const res = NextResponse.json({ ok: true, booking: hydrateFallbackBooking(fb) });
+      saveFallbackBooking(req, res, fb);
+      return res;
     }
 
     const booking = await prisma.booking.findUnique({
